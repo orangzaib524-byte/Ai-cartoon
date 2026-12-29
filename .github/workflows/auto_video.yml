@@ -1,0 +1,36 @@
+name: Manual Funny Cartoon Generator
+
+on:
+  workflow_dispatch:
+    inputs:
+      story_prompt:
+        description: 'Apni Funny Cartoon Story ka Topic ya Prompt likhein:'
+        required: true
+        default: 'Ek chalaak bandar aur lalchi magarmach ki funny kahani'
+        type: string
+
+jobs:
+  build-and-upload:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
+          pip install -r requirements.txt
+
+      - name: Generate Funny Cartoon and Upload
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          USER_PROMPT: ${{ github.event.inputs.story_prompt }}
+        run: python main.py
