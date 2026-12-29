@@ -28,7 +28,7 @@ Return strictly valid JSON in this exact format:
 }}
 """
 
-response = client.models.generate_content(model="gemini-2.5-flash", contents=prompt)
+response = client.models.generate_content(model="gemini-3.5-flash-lite", contents=prompt)
 clean_json = response.text.replace("```json", "").replace("```", "").strip()
 data = json.loads(clean_json)
 
