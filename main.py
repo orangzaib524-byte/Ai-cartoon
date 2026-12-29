@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import edge_tts
 from gtts import gTTS
 from PIL import Image
+from google import genai
 from moviepy.editor import ImageClip, AudioFileClip, CompositeAudioClip, concatenate_videoclips
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
@@ -39,11 +40,10 @@ data = json.loads(clean_json)
 scenes = data["scenes"]
 print(f"📝 Kul {len(scenes)} stanzas taiyar hue hain.", flush=True)
 
-# 2. Free Copyright-Free Cartoon Background Beat Generator (Pure Python)
+# 2. Free Copyright-Free Cartoon Background Beat Generator
 def create_cartoon_beat(duration_sec, filename="bg_music.wav"):
     sample_rate = 22050
     num_samples = int(duration_sec * sample_rate)
-    # Khushgawar C-Major kids xylophone melody notes (Hz)
     notes = [261.63, 329.63, 392.00, 523.25, 392.00, 329.63, 293.66, 392.00]
     beat_len = int(0.32 * sample_rate)
 
@@ -56,7 +56,6 @@ def create_cartoon_beat(duration_sec, filename="bg_music.wav"):
             note_idx = (i // beat_len) % len(notes)
             freq = notes[note_idx]
             pos_in_beat = (i % beat_len) / beat_len
-            # Soft pluck envelope taake awaaz ke neeche halka sa music chale
             envelope = math.exp(-4.5 * pos_in_beat)
             val = 0.06 * envelope * math.sin(2 * math.pi * freq * (i / sample_rate))
             sample = int(max(-32767, min(32767, val * 32767)))
@@ -104,7 +103,6 @@ with ThreadPoolExecutor(max_workers=3) as executor:
 
 # 4. Playful Kids Rhyme Voiceover (Edge-TTS + Google gTTS Fallback)
 async def try_edge_tts(text, filename, voice):
-    # Thori tez aur playful pitch ke sath rhyme parhna
     communicate = edge_tts.Communicate(text, voice, rate="+10%", pitch="+5Hz", max_retries=1, retry_delay=1.0)
     await communicate.save(filename)
 
@@ -129,7 +127,6 @@ for i, scene in enumerate(scenes):
     voice_audio = AudioFileClip(aud_path)
     duration = voice_audio.duration + 0.3
     
-    # Har stanza ke liye halka cartoon xylophone music bana kar voice ke sath mix karna
     beat_path = create_cartoon_beat(duration, f"beat_{i}.wav")
     beat_audio = AudioFileClip(beat_path)
     mixed_audio = CompositeAudioClip([voice_audio, beat_audio])
@@ -182,7 +179,7 @@ request = youtube.videos().insert(
         "snippet": {
             "title": data["title"][:95],
             "description": data["description"],
-            "categoryId": "10" # 10 = Music category
+            "categoryId": "10"
         },
         "status": {
             "privacyStatus": "private"
