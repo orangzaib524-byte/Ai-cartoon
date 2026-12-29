@@ -1,7 +1,8 @@
 import os, io, json, time, requests, asyncio
+from concurrent.futures import ThreadPoolExecutor
 import edge_tts
 from gtts import gTTS
-from PIL import Image, ImageDraw
+from PIL import Image
 from google import genai
 from moviepy.editor import ImageClip, AudioFileClip, concatenate_videoclips
 from google.oauth2.credentials import Credentials
@@ -37,72 +38,75 @@ Return strictly valid JSON in this exact format:
 response = client.models.generate_content(model="gemini-3.5-flash-lite", contents=prompt)
 clean_json = response.text.replace("```json", "").replace("```", "").strip()
 data = json.loads(clean_json)
-print(f"📝 Kul {len(data['scenes'])} scenes taiyar hue hain.", flush=True)
+scenes = data["scenes"]
+print(f"📝 Kul {len(scenes)} scenes taiyar hue hain.", flush=True)
 
-# 2. Voiceover Function (Edge-TTS + Google gTTS Automatic Fallback)
+# 2. Fast Parallel Image Downloader (3 images ek sath download hongi)
+def fetch_single_image(args):
+    idx, prompt_text = args
+    save_path = f"scene_{idx}.jpg"
+    short_prompt = prompt_text[:180] + ", 3d pixar cartoon style, vibrant"
+    encoded = requests.utils.quote(short_prompt)
+    headers = {"User-Agent": "Mozilla/5.0"}
+
+    for attempt in range(4):
+        try:
+            seed = idx * 100 + attempt
+            # 'turbo' model aur 1024x576 size 4x zyada tez image banata hai
+            url = "".join([
+                "https://",
+                "image.pollinations.ai/prompt/",
+                encoded,
+                f"?width=1024&height=576&seed={seed}&nologo=true&model=turbo"
+            ])
+            r = requests.get(url, headers=headers, timeout=35)
+            if r.status_code == 200 and len(r.content) > 4000:
+                img = Image.open(io.BytesIO(r.content)).convert("RGB")
+                img = img.resize((1280, 720))
+                img.save(save_path, format="JPEG", quality=90)
+                print(f"   ⚡ Scene {idx+1} image ready!", flush=True)
+                return save_path
+        except Exception:
+            pass
+        time.sleep(2 + attempt)
+
+    # Backup visual agar server busy ho
+    colors = [(52, 152, 219), (46, 204, 113), (155, 89, 182), (230, 126, 34), (231, 76, 60)]
+    bg = Image.new("RGB", (1280, 720), color=colors[idx % len(colors)])
+    bg.save(save_path, format="JPEG", quality=85)
+    print(f"   🎨 Scene {idx+1} backup image set.", flush=True)
+    return save_path
+
+print("🚀 Saari 10 images parallel (tez) download ho rahi hain...", flush=True)
+tasks = [(i, s["image_prompt"]) for i, s in enumerate(scenes)]
+with ThreadPoolExecutor(max_workers=3) as executor:
+    image_paths = list(executor.map(fetch_single_image, tasks))
+
+# 3. Fast Voiceover Function (Edge-TTS + Google gTTS Fallback)
 async def try_edge_tts(text, filename, voice):
-    communicate = edge_tts.Communicate(text, voice, rate="+3%", max_retries=2, retry_delay=2.0)
+    communicate = edge_tts.Communicate(text, voice, rate="+3%", max_retries=1, retry_delay=1.0)
     await communicate.save(filename)
 
 def generate_voice_safe(text, filename):
-    voices = ["hi-IN-MadhurNeural", "hi-IN-SwaraNeural", "ur-PK-AsadNeural"]
-    for v in voices:
+    for v in ["hi-IN-MadhurNeural", "hi-IN-SwaraNeural"]:
         try:
             asyncio.run(try_edge_tts(text, filename, v))
             if os.path.exists(filename) and os.path.getsize(filename) > 1000:
                 return
         except Exception:
-            time.sleep(1.5)
-    # Agar Microsoft IP block kare to Google TTS (100% reliable)
-    print("   🔊 Google TTS backup voice istemal ho rahi hai...", flush=True)
+            pass
     tts = gTTS(text=text, lang="hi", slow=False)
     tts.save(filename)
 
-# 3. Image Downloader (Multi-model + Proper Rate-Limit Cooldown)
-def download_valid_image(prompt_text, save_path, scene_num, retries=5):
-    short_prompt = prompt_text[:200] + ", 3d pixar cartoon style, vibrant, 4k"
-    encoded = requests.utils.quote(short_prompt)
-    headers = {"User-Agent": "Mozilla/5.0"}
-    models = ["flux", "turbo", "flux", "turbo", "flux"]
-
-    for attempt in range(retries):
-        try:
-            seed = scene_num * 100 + attempt
-            model_name = models[attempt % len(models)]
-            url = "".join([
-                "https://",
-                "image.pollinations.ai/prompt/",
-                encoded,
-                f"?width=1280&height=720&seed={seed}&nologo=true&model={model_name}"
-            ])
-            r = requests.get(url, headers=headers, timeout=65)
-            if r.status_code == 200 and len(r.content) > 5000:
-                img = Image.open(io.BytesIO(r.content)).convert("RGB")
-                img = img.resize((1280, 720))
-                img.save(save_path, format="JPEG", quality=92)
-                print(f"   ✅ Scene {scene_num+1} image download ho gayi ({model_name}).", flush=True)
-                return True
-        except Exception as e:
-            print(f"   ⚠️ Scene {scene_num+1} attempt {attempt+1} wait kar raha hai...", flush=True)
-        time.sleep(6) # Pollinations rate-limit se bachne ke liye 6 sec cooldown
-
-    # Last resort backup
-    colors = [(52, 152, 219), (46, 204, 113), (155, 89, 182), (230, 126, 34), (231, 76, 60)]
-    bg = Image.new("RGB", (1280, 720), color=colors[scene_num % len(colors)])
-    bg.save(save_path, format="JPEG", quality=90)
-    return False
-
+print("🎙️ Hindi voiceovers ban rahe hain...", flush=True)
 clips = []
-for i, scene in enumerate(data["scenes"]):
-    print(f"🎨 Scene {i+1}/{len(data['scenes'])} ban raha hai...", flush=True)
-    img_path = f"scene_{i}.jpg"
+for i, scene in enumerate(scenes):
+    img_path = image_paths[i]
     aud_path = f"scene_{i}.mp3"
-    
-    download_valid_image(scene["image_prompt"], img_path, i)
     generate_voice_safe(scene["narration"], aud_path)
     
     audio = AudioFileClip(aud_path)
-    duration = audio.duration + 0.4
+    duration = audio.duration + 0.35
     
     if i % 2 == 0:
         clip = (
@@ -121,10 +125,9 @@ for i, scene in enumerate(data["scenes"]):
             .set_audio(audio)
         )
     clips.append(clip)
-    time.sleep(5) # Har scene ke baad 5 second pause taake kisi API par limit na lage
 
 # 4. Fast Render karna
-print("🎞️ Mukammal video render ho rahi hai...", flush=True)
+print("🎞️ Video render ho rahi hai...", flush=True)
 final_video = concatenate_videoclips(clips, method="compose")
 final_video.write_videofile(
     "output.mp4",
@@ -136,7 +139,7 @@ final_video.write_videofile(
 )
 
 # 5. Direct YouTube par Upload karna
-print("🚀 YouTube par upload shuru ho rahi hai...", flush=True)
+print("📤 YouTube par upload shuru ho rahi hai...", flush=True)
 token_endpoint = "".join(["https://", "oauth2.googleapis", ".com/token"])
 creds = Credentials(
     None,
@@ -162,4 +165,4 @@ request = youtube.videos().insert(
     media_body=MediaFileUpload("output.mp4", chunksize=-1, resumable=True)
 )
 yt_response = request.execute()
-print("✅ 2.5-3.5 Minute Hindi Funny Cartoon Video YouTube par upload ho gayi! Video ID:", yt_response.get("id"), flush=True)
+print("✅ Video YouTube par upload ho gayi! Video ID:", yt_response.get("id"), flush=True)
