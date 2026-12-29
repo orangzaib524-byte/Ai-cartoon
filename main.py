@@ -1,11 +1,12 @@
-import os, io, json, time, requests, asyncio
+import os, io, json, time, math, requests, asyncio
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import scipy.io.wavfile as wavfile
 import edge_tts
 from gtts import gTTS
 from PIL import Image
-from transformers import pipeline
+import torch
+from transformers import AutoProcessor, MusicgenForConditionalGeneration
 from google import genai
 from moviepy.editor import ImageClip, AudioFileClip, CompositeAudioClip, concatenate_videoclips, concatenate_audioclips
 from google.oauth2.credentials import Credentials
@@ -18,7 +19,7 @@ if not hasattr(Image, "ANTIALIAS"):
 song_prompt = os.environ.get("SONG_PROMPT", "Chintu saanp aur gorilla ka nonstop Punjabi DJ dhol remix song")
 print("🎧 DJ Remix Topic:", song_prompt, flush=True)
 
-# 1. Gemini se Lyrics banwana (Auto-Fallback Models ke sath taake 503 error na aaye)
+# 1. Gemini se Lyrics banwana (Auto-Fallback Models ke sath)
 client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 prompt = f"""
 Create a super energetic, hyped-up 8-stanza Punjabi/Hindi DJ Remix party song (written in Hindi Devanagari script so TTS pronounces Punjabi/Hindi clearly) based on: "{song_prompt}".
@@ -58,16 +59,29 @@ data = json.loads(clean_json)
 stanzas = data["stanzas"]
 print(f"🔥 Kul {len(stanzas)} DJ Remix stanzas taiyar hain!", flush=True)
 
-# 2. Heavy Bass DJ Remix Beat Generate Karna (Meta MusicGen)
+# 2. Heavy Bass DJ Remix Beat Generate Karna (Direct Model + Processor Fix)
 print("🎛️ Heavy Bass DJ Remix beat compose ho rahi hai (2-3 min lagenge)...", flush=True)
-synthesizer = pipeline("text-to-audio", model="facebook/musicgen-small", device=-1)
-music_out = synthesizer(data["music_style"], forward_params={"do_sample": True, "max_new_tokens": 750})
-audio_data = music_out["audio"][0]
-sampling_rate = music_out["sampling_rate"]
-
-audio_norm = np.int16(audio_data / np.max(np.abs(audio_data)) * 16000)
-wavfile.write("dj_beat_loop.wav", sampling_rate, audio_norm)
-print("✅ DJ Remix Beat taiyar ho gayi!", flush=True)
+try:
+    processor = AutoProcessor.from_pretrained("facebook/musicgen-small")
+    model = MusicgenForConditionalGeneration.from_pretrained("facebook/musicgen-small")
+    inputs = processor(text=[data["music_style"]], padding=True, return_tensors="pt")
+    with torch.no_grad():
+        audio_values = model.generate(**inputs, max_new_tokens=600)
+    sampling_rate = model.config.audio_encoder.sampling_rate
+    audio_data = audio_values[0, 0].cpu().numpy()
+    audio_norm = np.int16(audio_data / np.max(np.abs(audio_data)) * 16000)
+    wavfile.write("dj_beat_loop.wav", sampling_rate, audio_norm)
+    print("✅ AI DJ Remix Beat taiyar ho gayi!", flush=True)
+except Exception as e:
+    print(f"⚠️ MusicGen fallback ({e}), punchy electronic DJ beat banayi ja rahi hai...", flush=True)
+    sr = 22050
+    t = np.linspace(0, 8, sr * 8, endpoint=False)
+    beat_pos = (t * 2.16) % 1.0 # 130 BPM kick + synth
+    kick = np.sin(2 * np.pi * (120 * np.exp(-15 * beat_pos) + 45) * t) * np.exp(-6 * beat_pos)
+    synth = 0.25 * np.sin(2 * np.pi * 220 * t) * ((t * 4.32) % 1.0 < 0.5)
+    mix = kick + synth
+    audio_norm = np.int16(mix / np.max(np.abs(mix)) * 16000)
+    wavfile.write("dj_beat_loop.wav", sr, audio_norm)
 
 # 3. Neon 3D Cartoon Party Visuals Parallel Download Karna
 def fetch_single_image(args):
