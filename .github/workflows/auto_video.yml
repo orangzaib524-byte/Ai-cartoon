@@ -1,21 +1,16 @@
-name: Suno Music Video Generator
+name: Auto AI Song & Video Generator
 
 on:
   workflow_dispatch:
     inputs:
-      song_title:
-        description: 'YouTube Video ka Title likhein:'
+      song_prompt:
+        description: 'Apne Gaane ka Topic / Prompt likhein (e.g. Chintu saanp aur gorilla ka bhangra):'
         required: true
-        default: 'Chintu Saanp Da Bhangra | Funny Punjabi Cartoon Song'
-        type: string
-      visual_theme:
-        description: 'Gaane ke mutabiq cartoon scenes ka idea likhein:'
-        required: true
-        default: '3D funny green snake and heavy gorilla doing bhangra dance in colorful jungle party'
+        default: 'Chintu green saanp aur mota gorilla ka funny Punjabi bhangra song'
         type: string
 
 jobs:
-  build-music-video:
+  generate-song-video:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
@@ -31,12 +26,11 @@ jobs:
           sudo apt-get update && sudo apt-get install -y ffmpeg
           pip install -r requirements.txt
 
-      - name: Generate Music Video and Upload
+      - name: Generate AI Song, Video and Upload
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
-          SONG_TITLE: ${{ github.event.inputs.song_title }}
-          VISUAL_THEME: ${{ github.event.inputs.visual_theme }}
-        run: python main.py
+          SONG_PROMPT: ${{ github.event.inputs.song_prompt }}
+        run: python -u main.py
